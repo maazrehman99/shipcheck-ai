@@ -8,7 +8,7 @@ import { findRoot, stateDir, readJSON, ensureDir, sleep } from '../src/util.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')).version;
 
-const HELP = `shipcheck ${VERSION} — test a feature like a real user; browser + network + backend logs on one timeline.
+const HELP = `shipcheck-ai ${VERSION} — test a feature like a real user; browser + network + backend logs on one timeline.
 No API key: your coding agent (Claude Code, Codex, ...) drives it.
 
 setup
@@ -102,7 +102,9 @@ async function startDaemon(root) {
 const LOCAL = new Set(['init', 'detect', 'changed', 'hook', 'skip', 'help', 'version', '--help', '-h', '--version', '-v']);
 
 async function main() {
-  const { cmd, args, flags } = parse(process.argv.slice(2));
+  const raw = process.argv.slice(2);
+  if (raw[0] === '--version' || raw[0] === '-v') return void console.log(VERSION);
+  const { cmd, args, flags } = parse(raw);
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return void process.stdout.write(HELP);
   if (cmd === 'version' || cmd === '--version' || cmd === '-v') return void console.log(VERSION);
   const root = findRoot(flags.root || process.cwd());

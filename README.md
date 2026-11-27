@@ -1,4 +1,4 @@
-# shipcheck
+# shipcheck-ai
 
 **A QA teammate for Claude Code, Codex and other coding agents.** After your agent builds a feature, shipcheck lets it test the feature like a real user, in a real browser, and see everything on one timeline: what the page showed, console errors, failed requests and their replies, socket messages, **and the backend's log lines and stack traces from the same moment**.
 
@@ -16,14 +16,14 @@ agent: builds it → calls shipcheck → finds POST /api/invites → 500
 ## Quick start
 
 ```bash
-npm install -D shipcheck        # or run it from a clone: node /path/to/shipcheck/bin/shipcheck.js
+npm install -D shipcheck-ai     # or run it from a clone: node /path/to/shipcheck/bin/shipcheck.js
 npx playwright install chromium # once per machine
-npx shipcheck init              # detects your app, writes shipcheck.config.json, teaches your agent
+npx shipcheck-ai init           # detects your app, writes shipcheck.config.json, teaches your agent
 ```
 
 Then ask your agent: **"test my change with shipcheck"**. With Claude Code you usually don't need to ask: after it changes app files, a hook reminds it to test before it says it's done.
 
-> The npm name `shipcheck` is taken by another project, so a release will use a different package name. For now, run it from this folder.
+Inside a project that has it installed, the command is also available as plain `shipcheck` (the examples below use that). Not published to npm yet: for now, run it from this folder.
 
 ## What `init` sets up
 

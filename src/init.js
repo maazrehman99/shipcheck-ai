@@ -12,7 +12,7 @@ const SELF = path.join(HERE, '..', 'bin', 'shipcheck.js');
 // How an agent should call shipcheck from this project.
 export function binCommand(root) {
   const rel = path.relative(path.join(root, 'node_modules'), SELF);
-  if (!rel.startsWith('..') && !path.isAbsolute(rel)) return 'npx shipcheck';
+  if (!rel.startsWith('..') && !path.isAbsolute(rel)) return 'npx shipcheck-ai'; // never bare `npx shipcheck`: that npm name belongs to another project
   const self = SELF.replace(/\\/g, '/');
   return `node ${/\s/.test(self) ? `"${self}"` : self}`;
 }
