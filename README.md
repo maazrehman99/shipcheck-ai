@@ -1,5 +1,7 @@
 # shipcheck-ai
 
+[![npm](https://img.shields.io/npm/v/shipcheck-ai)](https://www.npmjs.com/package/shipcheck-ai) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Your coding agent says "done". shipcheck-ai checks whether the feature actually works.**
 
 shipcheck-ai gives Claude Code (and other coding agents) a QA teammate. After the agent builds a feature, it opens your app in a real browser, uses the feature like a person would, and watches **both sides at once**:
@@ -58,7 +60,7 @@ npm install -D shipcheck-ai   # 1. add it to your project
 npx shipcheck-ai init         # 2. set it up
 ```
 
-> Not on npm yet? Install it straight from GitHub instead: `npm install -D github:maazrehman99/shipcheck-ai`
+> On npm: [shipcheck-ai](https://www.npmjs.com/package/shipcheck-ai). For the newest code from GitHub instead: `npm install -D github:maazrehman99/shipcheck-ai`
 
 `init` looks at your project, works out how it starts, and teaches your agent to use shipcheck-ai. The first test downloads a browser once (about 150 MB), unless you already have Google Chrome. Then just ask:
 
