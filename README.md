@@ -58,6 +58,8 @@ npm install -D shipcheck-ai   # 1. add it to your project
 npx shipcheck-ai init         # 2. set it up
 ```
 
+> Not on npm yet? Install it straight from GitHub instead: `npm install -D github:maazrehman99/shipcheck-ai`
+
 `init` looks at your project, works out how it starts, and teaches your agent to use shipcheck-ai. The first test downloads a browser once (about 150 MB), unless you already have Google Chrome. Then just ask:
 
 > **"Test my change with shipcheck"**
