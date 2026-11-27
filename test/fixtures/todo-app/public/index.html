@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Todos</title></head><body>
+<h1>Todos</h1>
+<form id="f"><label for="t">New todo</label> <input id="t" placeholder="What needs doing?"> <button>Add</button></form>
+<ul id="list"></ul><p id="msg" role="status"></p>
+<script>
+const list = document.getElementById('list');
+async function load() { const r = await fetch('/api/todos'); const ts = await r.json(); list.innerHTML = ts.map((t) => `<li>${t.title}</li>`).join(''); }
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const v = document.getElementById('t').value;
+  const r = await fetch('/api/todos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: v || undefined }) });
+  if (!r.ok) { console.error('save failed: ' + r.status); return; } // BUG: the user sees nothing
+  document.getElementById('t').value = ''; document.getElementById('msg').textContent = 'Saved'; load();
+};
+load();
+</script></body></html>

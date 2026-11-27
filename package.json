@@ -1,0 +1,12 @@
+{
+  "name": "shipcheck",
+  "version": "0.1.0",
+  "description": "Give Claude Code and Codex a QA teammate: test a new feature like a real user and see the browser, the backend logs and the network on one timeline. Runs on your computer, no API key.",
+  "type": "module",
+  "bin": { "shipcheck": "bin/shipcheck.js" },
+  "files": ["bin", "src", "templates", "README.md", "LICENSE"],
+  "scripts": { "test": "node --test \"test/*.test.js\"" },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "dependencies": { "playwright": "1.65.1" }
+}
