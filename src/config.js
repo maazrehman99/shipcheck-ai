@@ -35,6 +35,7 @@ export function normalizeConfig(c, root, found = true) {
     readyTimeoutMs: s.readyTimeoutMs ?? 90000,
     // auto: use the running app if the url answers, else start cmd. never: only attach. always: always start.
     start: s.start || 'auto',
+    external: !!s.external,
   }));
   const appUrl = c.app?.url || services.find((s) => s.url && /front|app|full|web/.test(s.role))?.url || services.find((s) => s.url)?.url || 'http://localhost:3000';
   return {
@@ -65,6 +66,7 @@ export function normalizeConfig(c, root, found = true) {
       logs: (c.ignore?.logs || []).map((r) => new RegExp(r, 'i')),
       files: c.ignore?.files || [],
     },
+    db: (c.db || []).map((d, i) => ({ name: d.name || (i ? `db${i + 1}` : 'db'), url: d.url || '', envFile: d.envFile || null })),
     slowMs: c.slowMs ?? 2000,
     idleMinutes: c.idleMinutes ?? 30,
     hook: c.hook || 'remind',

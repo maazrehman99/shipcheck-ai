@@ -41,7 +41,8 @@ export function init(root, flags = {}) {
     writeJSON(cfgPath, {
       $comment: 'shipcheck settings. services: how your app starts (start: auto = use it if already running, else start it). logs: extra log files or commands (docker compose logs -f, kubectl logs -f, ssh host tail -f ...).',
       app: { url: d.appUrl },
-      services: d.services.map(({ name, role, cmd, cwd, url }) => ({ name, role, cmd, cwd, url, start: 'auto' })),
+      services: d.services.map(({ name, role, cmd, cwd, url, start, external }) => ({ name, role, cmd, cwd, url, start: start || 'auto', ...(external ? { external: true } : {}) })),
+      db: d.db || [],
       logs: d.logs,
       browser: { headless: true, viewport: 'desktop' },
       safety: { allowHosts: [] },

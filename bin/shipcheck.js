@@ -25,14 +25,18 @@ session
   report ["<summary>"]                              write report.html + report.md for the run
   save-test ["<name>"]                              write a Playwright test that replays without AI
   logs [source] [--errors] [--lines N]              recent backend log lines
+  db [name] "<select …>"                            read-only database query (Postgres, MySQL, SQLite)
 
 browser
   open <url|/path>   look [--full]   click <t>   dblclick <t>   hover <t>   fill <t> "<text>"
   type "<text>"   press <key> [t]   hold <key> [ms]   select <t> "<v>"   tick <t>   untick <t>
   upload <t> <file...>   wait <ms | text "..." | gone "...">   back   reload   viewport <phone|tablet|desktop|WxH>
   shot ["<name>"] [--full]   js "<expression>"
-  expect text "<t>" | no-text "<t>" | url <part> | title <part> | visible <t> | hidden <t> | value <t> "<v>" | count <t> <n>
+  expect text "<t>" | no-text "<t>" | url <part> | title <part> | visible <t> | hidden <t> | value <t> "<v>" | count <t> <n> | db "<select>" [value]
   <t> = a ref from \`look\` (e12), a Playwright selector (css=..., role=..., #id), or visible text
+
+secrets (test passwords, never shown or saved in reports)
+  secret set NAME | secret list | secret rm NAME      then use {{secret:NAME}} in fill, type, open
 
 agent hooks
   hook        (Claude Code Stop hook; reads JSON on stdin)
@@ -99,7 +103,7 @@ async function startDaemon(root) {
   throw new Error(`the shipcheck helper did not start. See ${path.join(dir, 'daemon.log')}`);
 }
 
-const LOCAL = new Set(['init', 'detect', 'changed', 'hook', 'skip', 'help', 'version', '--help', '-h', '--version', '-v']);
+const LOCAL = new Set(['init', 'detect', 'changed', 'hook', 'skip', 'secret', 'help', 'version', '--help', '-h', '--version', '-v']);
 
 async function main() {
   const raw = process.argv.slice(2);
@@ -134,6 +138,22 @@ async function main() {
       if (out) process.stdout.write(JSON.stringify(out));
       return;
     }
+    if (cmd === 'secret') {
+      const { setSecret, removeSecret, loadSecrets, askHidden } = await import('../src/secrets.js');
+      const [sub, name] = args;
+      if (sub === 'set' && name) {
+        const v = await askHidden(`value for ${name} (hidden): `);
+        if (!v) return void console.log('nothing saved (empty value)');
+        setSecret(root, name, v);
+        return void console.log(`saved ${name} in .shipcheck/secrets.json (git-ignored). Use it as {{secret:${name}}}, e.g. shipcheck fill e5 "{{secret:${name}}}"`);
+      }
+      if (sub === 'rm' && name) {
+        removeSecret(root, name);
+        return void console.log(`removed ${name}`);
+      }
+      const names = Object.keys(loadSecrets(root));
+      return void console.log(names.length ? `secrets (values hidden): ${names.join(', ')}\nuse as {{secret:NAME}}` : 'no secrets yet. The user adds one with: shipcheck secret set NAME');
+    }
     if (cmd === 'skip') {
       const { skip } = await import('../src/hook.js');
       skip(root, args.join(' '));
@@ -142,6 +162,18 @@ async function main() {
   }
 
   let info = await daemonInfo(root);
+  if (cmd === 'db' && !info) {
+    // no running session: query directly (nothing to record on a timeline)
+    const { loadConfig } = await import('../src/config.js');
+    const { readQuery, formatRows } = await import('../src/db.js');
+    const cfg = loadConfig(root);
+    if (!cfg.db.length) throw new Error('no database in shipcheck.config.json. Add one: "db": [{ "name": "db", "url": "${DATABASE_URL}", "envFile": ".env.local" }]');
+    const named = cfg.db.find((d) => d.name === args[0]);
+    const db = named && args.length > 1 ? named : cfg.db[0];
+    const query = named && args.length > 1 ? args.slice(1).join(' ') : args.join(' ');
+    const res = await readQuery(db, root, query);
+    return void console.log(`${db.name} (${res.type}, read-only)\n${formatRows(res)}`);
+  }
   if (cmd === 'down' || cmd === 'status') {
     if (!info) return void console.log(cmd === 'down' ? 'shipcheck was not running' : 'not running (start with: shipcheck up)');
   } else if (!info) {

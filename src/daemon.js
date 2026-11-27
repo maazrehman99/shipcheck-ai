@@ -11,12 +11,35 @@ import { formatCheck } from './check.js';
 import { writeReport } from './report.js';
 import { changedFiles, fingerprint } from './changes.js';
 import { stateDir, ensureDir, writeJSON, randHex, short, js, slug, oneLine, maskUrl } from './util.js';
+import { portOwner, ownerLogFiles, inside } from './ports.js';
+import { loadSecrets, fillSecrets, scrub, SECRET_REF } from './secrets.js';
+import { readQuery, formatRows, firstValue } from './db.js';
+import os from 'node:os';
 
 const root = process.argv[2];
 const cfg = loadConfig(root);
 const sdir = ensureDir(stateDir(root));
 const token = randHex(32);
+let secrets = loadSecrets(root);
 let run = new Run(sdir, 'shipcheck run');
+run.scrub = (t) => scrub(t, secrets);
+
+function pickDb(args) {
+  if (!cfg.db.length) throw new Error('no database in shipcheck.config.json. Add one: "db": [{ "name": "db", "url": "${DATABASE_URL}", "envFile": ".env.local" }]');
+  const named = cfg.db.find((d) => d.name === args[0]);
+  return named && args.length > 1 ? { db: named, query: args.slice(1).join(' ') } : { db: cfg.db[0], query: args.join(' ') };
+}
+
+// A JS expression for generated tests: secrets come from env vars, never from the file.
+function secretCode(value) {
+  const parts = String(value).split(SECRET_REF);
+  if (parts.length === 1) return js(value);
+  if (parts.length === 3 && parts[0] === '' && parts[2] === '') return `process.env.SHIPCHECK_SECRET_${parts[1]} ?? ''`;
+  let out = '`';
+  parts.forEach((p, i) => (out += i % 2 ? '${process.env.SHIPCHECK_SECRET_' + p + '}' : p.replace(/[`$\\]/g, '\\$&')));
+  return out + '`';
+}
+const hideRefs = (v) => String(v).replace(SECRET_REF, (_, n) => `•••(${n})`);
 const hub = new LogHub((ev) => run.add(ev), cfg.ignore.logs);
 let browser = null;
 let servicesUp = false;
@@ -33,11 +56,25 @@ async function startServices() {
     const t0 = Date.now();
     const running = s.url && s.start !== 'always' ? await urlAnswers(s.url) : false;
     if (running) {
-      serviceNotes.push(`${s.name}: already running at ${s.url} (attached; shipcheck only sees its logs if you add them under "logs")`);
+      const u = new URL(s.url);
+      const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+      const owner = portOwner(port);
+      const tidy = (d) => d.replace(os.homedir(), '~');
+      const where = owner?.cwd ? ` (pid ${owner.pid}, from ${tidy(owner.cwd)})` : owner?.hidden ? ' (run by another user or Docker)' : '';
+      const ours = owner?.cwd && (inside(owner.cwd, root) || inside(owner.cwd, s.cwd));
+      if (owner?.cwd && !ours && !s.external && s.start !== 'attach-any') {
+        throw new Error(`${s.name}: port ${port} is already in use by a server from another folder: ${tidy(owner.cwd)} (pid ${owner.pid}: ${short(owner.cmd || '', 90)}).\n  shipcheck would be testing that copy, not this project. Stop it, change this service's port in shipcheck.config.json, or set "start": "attach-any" if it really is the app you want to test.`);
+      }
+      const files = ownerLogFiles(owner);
+      for (const f of files) hub.tail(s.name, f);
+      if (files.length) serviceNotes.push(`${s.name}: already running at ${s.url}${where}; reading its log file ${files.map(tidy).join(', ')}`);
+      else if (cfg.logs.length) serviceNotes.push(`${s.name}: already running at ${s.url}${where}`);
+      else serviceNotes.push(`${s.name}: already running at ${s.url}${where}. ⚠ Its output goes to a terminal, so shipcheck cannot see its logs: add a "logs" entry, or stop it and let shipcheck start it`);
       continue;
     }
-    if (s.start === 'never' || !s.cmd) {
-      serviceNotes.push(`${s.name}: not running${s.url ? ` at ${s.url}` : ''} and shipcheck was told not to start it`);
+    if (s.start === 'never' || s.start === 'attach-any' || !s.cmd) {
+      if (s.external) serviceNotes.push(`${s.name}: ⚠ NOT running at ${s.url}. The app needs it; parts of the app will fail until it is started`);
+      else serviceNotes.push(`${s.name}: not running${s.url ? ` at ${s.url}` : ''} (${s.start === 'never' ? 'switched off in the config' : 'no start command'})`);
       continue;
     }
     // Most dev servers read PORT: point it at the port in the service url unless the config sets it.
@@ -49,7 +86,10 @@ async function startServices() {
     if (s.url && s.start === 'always') {
       const until = Date.now() + 6000; // an earlier copy may still be shutting down
       while (Date.now() < until && (await urlAnswers(s.url))) await new Promise((r) => setTimeout(r, 200));
-      if (await urlAnswers(s.url)) throw new Error(`${s.name}: something is already running at ${s.url}. Stop it, or set "start": "auto" to use it.`);
+      if (await urlAnswers(s.url)) {
+        const owner = portOwner(Number(new URL(s.url).port));
+        throw new Error(`${s.name}: something is already running at ${s.url}${owner?.cwd ? ` (pid ${owner.pid} from ${owner.cwd})` : ''}. Stop it, or set "start": "auto" to use it.`);
+      }
     }
     const child = hub.run(s.name, s.cmd, { cwd: s.cwd, env });
     if (s.url) {
@@ -171,8 +211,23 @@ async function expectThing(args) {
       code = `await expect(${r.code.replace(/\.first\(\)$/, '')}).toHaveCount(${n});`;
       const loc = r.loc;
       ok = (await loc.count()) === n;
+    } else if (what === 'db') {
+      // expect db "<select ...>" <value>   or   expect db "<select ...>" --rows N   (first column of the first row)
+      const want = rest.length > 1 ? rest[rest.length - 1] : undefined;
+      const q = rest.length > 1 ? rest.slice(0, -1).join(' ') : rest[0];
+      const { db, query } = pickDb([q]);
+      const res = await readQuery(db, root, query);
+      const got = firstValue(res);
+      if (want === undefined) {
+        ok = res.rows.length > 0;
+        text = `database has a row for: ${short(query, 120)}`;
+      } else {
+        ok = got === want || (got !== null && want !== null && Number(got) === Number(want) && !Number.isNaN(Number(want)));
+        text = `database returns "${want}" for: ${short(query, 120)}${ok ? '' : ` (got ${got === null ? 'no row' : `"${short(got, 60)}"`})`}`;
+      }
+      code = `// database check (not replayed): ${short(query.replace(/\s+/g, ' '), 160)}${want !== undefined ? ` = ${want}` : ''}`;
     } else {
-      return { ok: false, text: 'expect what? text | no-text | url | title | visible | hidden | value | count' };
+      return { ok: false, text: 'expect what? text | no-text | url | title | visible | hidden | value | count | db' };
     }
   } catch (e) {
     ok = false;
@@ -215,6 +270,7 @@ ${body.join('\n')}
 }
 
 async function handle(cmd, args, flags) {
+  secrets = loadSecrets(root); // pick up secrets set since the helper started
   switch (cmd) {
     case 'ping':
       return { ok: true, text: 'pong' };
@@ -227,6 +283,7 @@ async function handle(cmd, args, flags) {
       const name = args.join(' ') || 'shipcheck run';
       run.close();
       run = new Run(sdir, name);
+      run.scrub = (t) => scrub(t, secrets);
       if (browser) browser.dirs.run = run.dir;
       return { ok: true, text: `new run ${run.id}: "${name}"` };
     }
@@ -235,10 +292,11 @@ async function handle(cmd, args, flags) {
       return { ok: true, text: `step ${s.n}: ${s.name}` };
     }
     case 'open': {
-      const u = appUrl(args[0]);
+      const { real: realArg, used: usedOpen } = fillSecrets(args[0] || '', secrets);
+      const u = appUrl(realArg || undefined);
       if (!hostAllowed(cfg, u)) return { ok: false, text: `✗ blocked: ${new URL(u).host} is not in safety.allowHosts. shipcheck only opens localhost unless you add a host to shipcheck.config.json (never production unless you really mean it).` };
-      const shown = maskUrl(u);
-      const code = shown === u ? `page.goto(${js(u)})` : `// a secret was removed from this URL: put a test value in place of CHANGE_ME\npage.goto(${js(shown.replace(/•••/g, 'CHANGE_ME'))})`;
+      const shown = usedOpen.length ? maskUrl(appUrl(hideRefs(args[0]))) : maskUrl(u);
+      const code = usedOpen.length ? `page.goto(${secretCode(appUrl(args[0]).replace(/%7B%7Bsecret:([A-Za-z0-9_]+)%7D%7D/g, '{{secret:$1}}'))})` : shown === u ? `page.goto(${js(u)})` : `// a secret was removed from this URL: put a test value in place of CHANGE_ME\npage.goto(${js(shown.replace(/•••/g, 'CHANGE_ME'))})`;
       return act(`opened ${shown}`, code, async (b) => {
         await b.page.goto(u, { waitUntil: 'domcontentloaded', timeout: 30000 });
       });
@@ -250,7 +308,7 @@ async function handle(cmd, args, flags) {
     case 'look': {
       const b = await ensureBrowser();
       const text = await b.look({ full: !!flags.full, boxes: !!flags.boxes });
-      fs.writeFileSync(path.join(run.dir, `look-${run.cur.n}.yml`), b.lastSnapshot);
+      fs.writeFileSync(path.join(run.dir, `look-${run.cur.n}.yml`), scrub(b.lastSnapshot, secrets));
       return { ok: true, text };
     }
     case 'click':
@@ -276,14 +334,16 @@ async function handle(cmd, args, flags) {
       } catch (e) {
         return { ok: false, text: `✗ ${e.message}` };
       }
-      const secret = /pass|secret|token|otp|pin/i.test(target + r.label) || (await r.loc.getAttribute('type').catch(() => '')) === 'password';
-      const shown = secret ? '•••' : value;
-      const codeVal = secret ? `process.env.SHIPCHECK_SECRET ?? 'CHANGE_ME'` : js(value);
-      return act(`filled ${r.label} with "${short(shown, 80)}"`, `${r.code}.fill(${codeVal})`, () => r.loc.fill(value));
+      const { real, used } = fillSecrets(value, secrets);
+      const looksSecret = /pass|secret|token|otp|pin/i.test(target + r.label) || (await r.loc.getAttribute('type').catch(() => '')) === 'password';
+      const shown = used.length ? hideRefs(value) : looksSecret ? '•••' : value;
+      const codeVal = used.length ? secretCode(value) : looksSecret ? `process.env.SHIPCHECK_SECRET ?? 'CHANGE_ME'` : js(value);
+      return act(`filled ${r.label} with "${short(shown, 80)}"`, `${r.code}.fill(${codeVal})`, () => r.loc.fill(real));
     }
     case 'type': {
       const text = args.join(' ');
-      return act(`typed "${short(text, 80)}"`, `page.keyboard.type(${js(text)})`, (b) => b.page.keyboard.type(text, { delay: 15 }));
+      const { real } = fillSecrets(text, secrets);
+      return act(`typed "${short(hideRefs(text), 80)}"`, `page.keyboard.type(${secretCode(text)})`, (b) => b.page.keyboard.type(real, { delay: 15 }));
     }
     case 'press': {
       const [key, ...t] = args;
@@ -333,6 +393,13 @@ async function handle(cmd, args, flags) {
       return act(`waited for "${t}"`, `page.getByText(${js(t)}).first().waitFor()`, async (b) => {
         if (!(await b.textState(t, 'visible', 15000)).ok) throw new Error(`"${t}" did not appear within 15 s`);
       });
+    }
+    case 'db': {
+      const { db, query } = pickDb(args);
+      const res = await readQuery(db, root, query);
+      emit({ kind: 'db', level: 'info', text: `db ${db.name}: ${short(query.replace(/\s+/g, ' '), 200)} → ${res.rows.length} row(s)` });
+      run.actions.push({ step: run.cur.n, code: `// database check (not replayed): ${short(query.replace(/\s+/g, ' '), 160)}`, text: `looked in the database (${db.name}): ${short(query.replace(/\s+/g, ' '), 160)} → ${res.rows.length} row(s)` });
+      return { ok: true, text: `${db.name} (${res.type}, read-only)\n${formatRows(res)}` };
     }
     case 'expect':
       return expectThing(args);
@@ -434,6 +501,7 @@ const server = http.createServer((req, res) => {
         out = { ok: false, text: `✗ ${e.message}` };
       }
       lastUse = Date.now();
+      out.text = scrub(out.text, secrets); // a secret shown on the page or in a log never comes back to the agent
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
     });
   });

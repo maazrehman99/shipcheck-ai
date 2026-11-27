@@ -1,6 +1,6 @@
 {
   "name": "shipcheck-ai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Give Claude Code and Codex a QA teammate: test a new feature like a real user and see the browser, the backend logs and the network on one timeline. Runs on your computer, no API key.",
   "keywords": [
     "claude-code",
@@ -42,6 +42,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "playwright": "1.65.1"
   }
 }

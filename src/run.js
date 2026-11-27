@@ -32,6 +32,7 @@ export class Run {
 
   add(ev) {
     ev.t ??= Date.now();
+    if (this.scrub) for (const k of ['text', 'data', 'body', 'sent', 'url', 'path', 'stack', 'where']) if (typeof ev[k] === 'string') ev[k] = this.scrub(ev[k]);
     ev.step = this.cur.n;
     this.events.push(ev);
     if (this.events.length > MAX_EVENTS) this.events.splice(0, 10000);

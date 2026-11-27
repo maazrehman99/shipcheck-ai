@@ -70,7 +70,10 @@ With Claude Code you often don't even have to ask: when Claude finishes changing
 
 ### What `init` does
 
-1. **Finds your app.** It reads `package.json`, `requirements.txt`, `pyproject.toml`, `docker-compose.yml` and friends to find the frontend, the backend, their start commands and their ports. It knows Next.js, Vite, React, Vue, Svelte, Astro, Angular, Express, Fastify, NestJS, FastAPI, Django, Flask, Rails, Laravel, Go, Spring Boot, Docker Compose and monorepos.
+1. **Finds your app.** It reads `package.json`, `requirements.txt`, `pyproject.toml`, `docker-compose.yml` and friends to find the frontend, the backend, their start commands and their ports. It knows Next.js, Vite, React, Vue, Svelte, Astro, Angular, Express, Fastify, NestJS, FastAPI, Django, Flask, Rails, Laravel, Go, Spring Boot, Docker Compose and monorepos (npm/Yarn/pnpm workspaces).
+   - **Monorepos:** it starts the main web app plus the backends, and leaves admin panels, docs and mobile apps off until you switch them on. If two apps want the same port, one is moved.
+   - **Backends in another repo:** if your `.env` points at a local service outside the repo (say `API_URL=http://localhost:7272`), shipcheck checks that it's up and tells you how to see its logs.
+   - **Missing settings:** it tells you when `.env` is missing or lacks settings from `.env.example`. It shows the names only, never the values.
 2. **Writes `shipcheck.config.json`.** It's short and readable; check it once.
 3. **Teaches your agent:**
    - **Claude Code:** a skill, a QA subagent (`.claude/agents/shipcheck.md`) and a reminder hook.
@@ -99,6 +102,37 @@ With Claude Code you often don't even have to ask: when Claude finishes changing
 3. **Prove it.** `expect text "Invite sent"`, `expect url /team`.
 4. **Check every side.** `check` lists problems from the browser, the network, sockets and the backend for that step.
 5. **Report and keep it.** `report` writes an HTML report with screenshots. `save-test` writes a normal Playwright test that reruns later **without AI**: fast and free.
+
+### Checking the database (read-only)
+
+The page saying "Saved" doesn't prove anything was saved. If your config has a database, the agent can look:
+
+```bash
+shipcheck db "select id, email, status from invites order by id desc limit 3"
+shipcheck expect db "select count(*) from invites where email = 'sam@example.com'" 1
+```
+
+- Postgres, MySQL/MariaDB and SQLite. `init` finds `DATABASE_URL` in your `.env` files. The URL stays in the env file and is never printed.
+- **It can't change data.** Every query runs in a read-only transaction (SQLite: a read-only file handle) with a 5 s time limit and is rolled back. Write statements and multiple statements are refused before they reach the database.
+- Columns that look secret (`password`, `token`, `hash`, …) are shown as `•••`.
+- MySQL needs `npm install -D mysql2`. Postgres (`pg`) and SQLite are built in.
+
+```jsonc
+"db": [{ "name": "db", "url": "${DATABASE_URL}", "envFile": ".env.local" }]
+// or build it from separate settings in another repo's env file:
+"db": [{ "name": "api", "url": "postgres://${PG_USER}:${PG_PASSWORD}@localhost:${PG_PORT}/${PG_DB}", "envFile": "../api/.env" }]
+```
+
+### Test accounts and passwords
+
+Passwords never go into the chat, the report or a saved test:
+
+```bash
+shipcheck secret set TEST_PASSWORD        # you type it; it's hidden and saved in .shipcheck/secrets.json (git-ignored)
+shipcheck fill e5 "{{secret:TEST_PASSWORD}}"
+```
+
+Anywhere the value shows up later (page text, server logs, replies), it's replaced with `•••`. Saved tests read it from `SHIPCHECK_SECRET_TEST_PASSWORD`. Screenshots are pictures and can't be scrubbed, so don't put secrets on screen.
 
 ### How a click is matched to a backend log line
 
@@ -133,6 +167,9 @@ That works too.
 shipcheck-ai never stores cloud keys; log commands use the tools you're already signed in to.
 
 ## Safety
+
+- **It never tests the wrong copy of your app.** If the port is already taken by a server started from a different folder (another branch or worktree), shipcheck stops and tells you which one, instead of quietly testing it. Linux and macOS check the folder. Windows can't tell, so it only warns.
+- If your app is already running and writes its output to a file, shipcheck reads that file (Linux). If the output goes to a terminal, it says the backend logs aren't visible.
 
 - It only opens `localhost` unless you allow another host.
 - Secrets are hidden in reports: passwords and tokens in request bodies, and secret-looking URL values (`?token=`, `?code=`, `#k=`).
@@ -191,6 +228,9 @@ No. It has no AI model inside. It uses the coding agent you already have.
 
 **Does it replace my tests?**
 No. It helps the agent check new work like a person would, then turns that check into a normal Playwright test you keep.
+
+**Can it read my database?**
+Yes, read-only: see *Checking the database*. It can't change data.
 
 **Is my code sent anywhere?**
 Not by shipcheck-ai. Everything stays on your computer. (Your coding agent talks to its own provider as usual.)
