@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { parseViewport, hostAllowed } from './config.js';
 import { short, shortUrl, sleep, js, maskSecrets, maskUrl, ensureDir } from './util.js';
 
@@ -36,9 +38,16 @@ export class Browser {
     } catch (e) {
       if (b.executablePath || b.channel || !/Executable doesn't exist|playwright install/i.test(e.message)) throw e;
       try {
-        this.browser = await chromium.launch({ ...opts, channel: 'chrome' }); // fall back to installed Google Chrome
+        this.browser = await chromium.launch({ ...opts, channel: 'chrome' }); // use installed Google Chrome if there is one
       } catch {
-        throw new Error('No browser found. Run once: npx playwright install chromium');
+        // First run on this computer: download Playwright's Chromium once (about 150 MB), then go on.
+        try {
+          const cli = path.join(path.dirname(createRequire(import.meta.url).resolve('playwright/package.json')), 'cli.js');
+          execFileSync(process.execPath, [cli, 'install', 'chromium'], { stdio: 'ignore', timeout: 10 * 60000 });
+          this.browser = await chromium.launch(opts);
+        } catch {
+          throw new Error('No browser found and the automatic download failed. Run once: npx playwright install chromium');
+        }
       }
     }
     this.context = await this.browser.newContext({

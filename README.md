@@ -54,21 +54,15 @@ shipcheck-ai is built on Playwright. It doesn't replace it, it adds the backend 
 You need Node 20+ and a coding agent (Claude Code works today).
 
 ```bash
-# 1. install it in your project
-npm install -D shipcheck-ai
-npx playwright install chromium      # once per computer
-
-# 2. set it up
-npx shipcheck-ai init
+npm install -D shipcheck-ai   # 1. add it to your project
+npx shipcheck-ai init         # 2. set it up
 ```
 
-`init` looks at your project, works out how it starts, and teaches your agent to use shipcheck-ai. That's all. Then just ask:
+`init` looks at your project, works out how it starts, and teaches your agent to use shipcheck-ai. The first test downloads a browser once (about 150 MB), unless you already have Google Chrome. Then just ask:
 
 > **"Test my change with shipcheck"**
 
 With Claude Code you often don't even have to ask: when Claude finishes changing app files, a hook reminds it to test before it says it's done.
-
-> Not on npm yet. For now, clone this repo and run `node /path/to/shipcheck/bin/shipcheck.js init` in your project.
 
 ### What `init` does
 
